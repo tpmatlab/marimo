@@ -10,6 +10,7 @@ export type FrameSource = Pick<
   NotebookReplica,
   | "notebookAtom"
   | "generationAtom"
+  | "hostTimeOriginAtom"
   | "documentAtom"
   | "shownDocumentAtom"
   | "analysisAtom"
@@ -35,6 +36,7 @@ export function createReplicaFrame(
   const currentAtom = atom((get) => ({
     notebook: get(replica.notebookAtom),
     generation: get(replica.generationAtom),
+    hostTimeOrigin: get(replica.hostTimeOriginAtom),
     document: get(replica.documentAtom),
     shownDocument: get(replica.shownDocumentAtom),
     analysis: get(replica.analysisAtom),
@@ -58,6 +60,7 @@ export function createReplicaFrame(
     flush: publish.flush,
     notebookAtom: atom((get) => get(frameAtom).notebook),
     generationAtom: atom((get) => get(frameAtom).generation),
+    hostTimeOriginAtom: atom((get) => get(frameAtom).hostTimeOrigin),
     documentAtom: atom((get) => get(frameAtom).document),
     shownDocumentAtom: atom((get) => get(frameAtom).shownDocument),
     analysisAtom: atom((get) => get(frameAtom).analysis),

@@ -26,6 +26,7 @@ import {
   ConnectionState,
   type ConnectionStatus,
 } from "./connection";
+import { createHostClock } from "./host-clock";
 import { analysis } from "./resources/analysis";
 import { breakpoints } from "./resources/breakpoints";
 import { attachments } from "./resources/attachments";
@@ -96,6 +97,8 @@ export interface NotebookReplica {
   readonly connectionAtom: Atom<ConnectionStatus>;
   /** Local generation of the open stream. Opening or resetting a stream starts a new one. */
   readonly generationAtom: Atom<number>;
+  /** Host epoch milliseconds at the browser's monotonic time origin. */
+  readonly hostTimeOriginAtom: Atom<number | null>;
   /** Identity and capabilities, available while the stream is connected and ready. */
   readonly notebookAtom: Atom<NotebookOutput | null>;
   /**
@@ -207,6 +210,7 @@ export function createNotebookReplica(
     state: ConnectionState.NOT_STARTED,
   });
   const generationAtom = atom(0);
+  const hostClock = createHostClock(store);
   // One atom holds the whole stream, which resource atoms derive from.
   const reducer = createNotebookReducer({
     document,
@@ -322,6 +326,7 @@ export function createNotebookReplica(
 
   /** Drop what the stream reported and show `status`. */
   function clear(status: ConnectionStatus) {
+    hostClock.reset();
     store.set(followedAtom, {
       stream: reducer.initial,
       retained: null,
@@ -333,6 +338,7 @@ export function createNotebookReplica(
   return {
     connectionAtom,
     generationAtom,
+    hostTimeOriginAtom: hostClock.originAtom,
     notebookAtom,
     documentAtom,
     analysisAtom,
@@ -458,6 +464,7 @@ export function createNotebookReplica(
         setStream(reducer.reduce(before, event));
         if (event.event === "reset") {
           store.set(generationAtom, (generation) => generation + 1);
+          hostClock.reset();
         }
       } catch (error) {
         // An event the replica cannot apply, such as another notebook's.
@@ -466,19 +473,20 @@ export function createNotebookReplica(
         return;
       }
       const after = store.get(streamAtom);
-      if (
-        event.event === "ready" &&
-        before.resources.executions.pendingItems?.size
-      ) {
-        Logger.warn(
-          "Dropped notebook items at ready because their executions were missing",
-          {
-            missingExecutionCount:
-              before.resources.executions.pendingItems.size,
-          },
-        );
-      }
-      if (event.event === "ready" && before.phase === "snapshot") {
+      if (event.event === "ready") {
+        hostClock.onReady(after.resources.attachments);
+
+        const missingExecutionCount =
+          before.resources.executions.pendingItems?.size;
+        if (missingExecutionCount) {
+          Logger.warn(
+            "Dropped notebook items at ready because their executions were missing",
+            { missingExecutionCount },
+          );
+        }
+        if (before.phase !== "snapshot") {
+          return;
+        }
         for (const execution of after.resources.executions.executions.values()) {
           observeExecution(execution.record, true);
           if (execution.output) {
@@ -511,6 +519,8 @@ export function createNotebookReplica(
       if (after.phase !== "live") {
         return;
       }
+      hostClock.onLiveEvent(event.data);
+
       const executions = after.resources.executions.executions;
       switch (event.event) {
         case "execution": {
