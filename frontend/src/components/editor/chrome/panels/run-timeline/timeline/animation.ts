@@ -51,19 +51,15 @@ export class TimelineAnimation {
   public frameAt(run: RunTiming, options: FrameOptions): TimelineFrame {
     const axisEnd = this.updateAxis(run, options);
     const rangeMs = Math.max(1, axisEnd - run.startedAt);
-    const playheadAt = run.isLive
-      ? Math.max(run.startedAt, axisEnd - PLAYHEAD_MARGIN_MS)
-      : run.latestEventAt;
-    const playheadMs = playheadAt - run.startedAt;
+    const playheadAt = Math.max(run.startedAt, axisEnd - PLAYHEAD_MARGIN_MS);
 
     const bars = new Map<ExecutionId, BarLayout>();
     const nextAnimations = new Map<ExecutionId, BarAnimation>();
-    const viewport = { runStart: run.startedAt, playheadAt };
     let needsNextFrame = run.isLive || this.axisEnd.isSettling;
 
     for (const [id, span] of run.spans) {
       const animation = this.executions.get(id) ?? new BarAnimation();
-      bars.set(id, animation.draw(span, viewport, options));
+      bars.set(id, animation.draw(span, run.startedAt, playheadAt, options));
       nextAnimations.set(id, animation);
       needsNextFrame ||= animation.isSettling;
     }
@@ -72,7 +68,9 @@ export class TimelineAnimation {
     return {
       bars,
       rangeMs,
-      playheadPercent: run.isLive ? (playheadMs / rangeMs) * 100 : null,
+      playheadPercent: run.isLive
+        ? ((playheadAt - run.startedAt) / rangeMs) * 100
+        : null,
       ticks: timelineTicks(rangeMs, options.maxTicks ?? 6),
       needsNextFrame,
     };
@@ -97,27 +95,26 @@ export class TimelineAnimation {
 }
 
 class BarAnimation {
-  private readonly start = new AnimatedTime();
   private readonly end = new AnimatedTime();
-  private span?: ExecutionSpan;
+  private finishedAt?: number | null;
   private bar?: BarLayout;
 
   public draw(
     span: ExecutionSpan,
-    viewport: { runStart: number; playheadAt: number },
+    runStart: number,
+    playheadAt: number,
     motion: FrameOptions,
   ) {
-    const corrected =
-      span.startedAt !== this.span?.startedAt ||
-      span.finishedAt !== this.span?.finishedAt;
-    this.span = span;
-
-    const end = span.finishedAt ?? viewport.playheadAt;
-    const displayedStart = this.start.update(span.startedAt, corrected, motion);
-    const displayedEnd = this.end.update(end, corrected, motion);
+    const end = span.finishedAt ?? playheadAt;
+    const displayedEnd = this.end.update(
+      end,
+      span.finishedAt !== this.finishedAt,
+      motion,
+    );
+    this.finishedAt = span.finishedAt;
     const bar = {
-      offsetMs: displayedStart - viewport.runStart,
-      widthMs: Math.max(0, displayedEnd - displayedStart),
+      offsetMs: span.startedAt - runStart,
+      widthMs: Math.max(0, displayedEnd - span.startedAt),
       elapsedMs: Math.max(0, end - span.startedAt),
       isRunning: span.finishedAt === null,
     };
@@ -130,7 +127,7 @@ class BarAnimation {
   }
 
   public get isSettling() {
-    return this.start.isSettling || this.end.isSettling;
+    return this.end.isSettling;
   }
 }
 

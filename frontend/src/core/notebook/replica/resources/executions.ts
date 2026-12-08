@@ -198,13 +198,10 @@ function withRows(execution: Execution, entries: readonly Item[]): Execution {
 
 function detach(state: Executions, itemId: Protocol.ItemId): Executions {
   for (const execution of state.executions.values()) {
-    const item = execution.items.get(itemId);
-    if (item) {
+    if (execution.items.has(itemId)) {
       return set(state, {
         ...execution,
         append: undefined,
-        pendingInputCount:
-          execution.pendingInputCount - Number(isPendingInput(item)),
         items: without(execution.items, itemId),
       });
     }

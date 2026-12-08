@@ -16,13 +16,9 @@ export function useHostNow() {
 }
 
 export function timestampMs(timestamp: string): number;
-export function timestampMs(
-  timestamp: string | null | undefined,
-): number | null;
-export function timestampMs(
-  timestamp: string | null | undefined,
-): number | null {
-  if (timestamp == null) {
+export function timestampMs(timestamp: string | null): number | null;
+export function timestampMs(timestamp: string | null): number | null {
+  if (timestamp === null) {
     return null;
   }
   // Date.parse drops the host's sub-millisecond precision.

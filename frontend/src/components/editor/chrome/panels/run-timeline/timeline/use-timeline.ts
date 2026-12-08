@@ -15,7 +15,7 @@ export function useTimeline(run: RunTiming) {
   const hostNow = useHostNow();
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [maxTicks, setMaxTicks] = useState(2);
-  const animationRef = useRef<TimelineAnimation | null>(null);
+  const [animation] = useState(() => new TimelineAnimation());
   const [frame, setFrame] = useState<TimelineFrame | null>(null);
   const axisRef = useRef<HTMLDivElement>(null);
 
@@ -27,10 +27,6 @@ export function useTimeline(run: RunTiming) {
   });
 
   useLayoutEffect(() => {
-    if (animationRef.current === null) {
-      animationRef.current = new TimelineAnimation();
-    }
-    const animation = animationRef.current;
     let cancelNextFrame: (() => void) | undefined;
 
     function draw() {
@@ -55,7 +51,7 @@ export function useTimeline(run: RunTiming) {
 
     draw();
     return () => cancelNextFrame?.();
-  }, [run, maxTicks, reducedMotion, hostNow]);
+  }, [animation, run, maxTicks, reducedMotion, hostNow]);
 
   return { frame, axisRef };
 }

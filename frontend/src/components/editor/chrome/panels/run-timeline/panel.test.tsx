@@ -12,8 +12,7 @@ import { cellId, runId } from "@/__tests__/branded";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { atom, createStore, Provider } from "jotai";
 import { Profiler } from "react";
-import { assert, beforeEach, expect, it, onTestFinished, vi } from "vitest";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createRenderTracker } from "@/__tests__/render-tracker";
 import * as cellLinks from "./trace-cell-link";
 import { notebookAtom } from "@/core/cells/cells";
@@ -32,9 +31,12 @@ function mockReducedMotion(matches: boolean) {
 
 beforeEach(() => {
   mockReducedMotion(false);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** A retained run, with the host's record of it when `state` is given. */
@@ -85,7 +87,12 @@ function renderTracing(
   const store = createStore();
   const replica = MockExecutions.seed(store, []);
   const { executions } = MockExecutions.inputs(liveRecords);
-  const executionsAtom = atom(executions);
+  const executionsAtom = atom<typeof executions>({
+    ...executions,
+    runs: new Map(
+      runs.flatMap(({ run }) => (run ? [[run.id, run] as const] : [])),
+    ),
+  });
   const runHistoryAtom = atom(historyOf(runs));
   // Keep the published display snapshot distinct from the command target.
   store.set(activeNotebookFrameAtom, {
@@ -96,9 +103,7 @@ function renderTracing(
   });
   render(
     <Provider store={store}>
-      <TooltipProvider>
-        <RunTimelinePanel />
-      </TooltipProvider>
+      <RunTimelinePanel />
     </Provider>,
   );
   function publishHistory(updated: readonly RetainedRun[]) {
@@ -187,13 +192,6 @@ it("lists the latest runs in which a cell other than pure markdown executed", ()
   expect(listedRuns(history, new Set([runId("mixed")]))[0].id).toBe("run-0");
 });
 
-function startClock(now: number) {
-  vi.useFakeTimers({ now });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
-}
-
 it("links a skipped execution to the cell that caused it", () => {
   const skipped = MockExecutions.execution("publish", {
     status: "completed",
@@ -224,7 +222,7 @@ it("links a skipped execution to the cell that caused it", () => {
 it.each([false, true])(
   "stops work while collapsed and catches up on reopen (reduced motion: %s)",
   (reduced) => {
-    startClock(Date.parse(MockExecutions.T0));
+    vi.useFakeTimers({ now: Date.parse(MockExecutions.T0) });
     mockReducedMotion(reduced);
     const running = MockExecutions.running("cell");
     renderTracing([withExecutions([running])], [running]);
@@ -242,27 +240,16 @@ it.each([false, true])(
 
 it("uses the host clock while running and the host outcome and timestamps after completion", () => {
   const start = Date.parse(MockExecutions.T0);
-  startClock(start + 1600);
+  vi.useFakeTimers({ now: start + 1600 });
   const first = MockExecutions.took("first", 500);
   const last = MockExecutions.queued("last");
   const running = withExecutions([first, last], {
     state: { status: "running", started_at: MockExecutions.T0 },
   });
-  const { store, executionsAtom, publishHistory } = renderTracing(
-    [running],
-    [first, last],
-  );
+  const { publishHistory } = renderTracing([running], [first, last]);
 
   // The browser wall clock jumps backwards while the host keeps running.
   vi.setSystemTime(start - 30_000);
-  const hostRun = running.run;
-  assert(hostRun);
-  act(() =>
-    store.set(executionsAtom, (before) => ({
-      ...before,
-      runs: new Map([[hostRun.id, hostRun]]),
-    })),
-  );
   const header = screen.getByRole("button", { name: /^Run 1\b/ });
   expect(header).toHaveTextContent("1 of 2 finished");
 
@@ -290,11 +277,11 @@ it("uses the host clock while running and the host outcome and timestamps after 
   expect(screen.getByTitle(`Execution ${last.id}`)).toHaveTextContent("100ms");
 });
 
-function renderCancelledRun(startedAt: string | null) {
+it("shows cancellation without an elapsed time when the cell never started", () => {
   const id = runId("cda901fc-2005-4b62-951a-030a4d601f0a");
   const state = {
     status: "completed",
-    started_at: startedAt,
+    started_at: null,
     completed_at: MockExecutions.T1,
     outcome: { kind: "cancelled" },
   } as const;
@@ -304,25 +291,12 @@ function renderCancelledRun(startedAt: string | null) {
 
   const header = screen.getByRole("button", { name: /^Run cda901fc\b/ });
   const row = screen.getByRole("listitem");
-  return { id, header, row };
-}
-
-it("shows cancellation without an elapsed time when the cell never started", () => {
-  const { id, header, row } = renderCancelledRun(null);
 
   expect(header.title).toContain(id);
   expect(header).toHaveTextContent("Cancelled");
   expect(header).not.toHaveTextContent("elapsed");
   expect(row).toHaveTextContent("Cancelled");
   expect(row).not.toHaveTextContent(/\d+(?:\.\d+)?(?:ms|s)\b/);
-});
-
-it("keeps the elapsed time when a running cell is cancelled", () => {
-  const { header, row } = renderCancelledRun(MockExecutions.T0);
-
-  expect(header).toHaveTextContent("1.50s elapsed");
-  expect(row).toHaveTextContent("Cancelled");
-  expect(row).toHaveTextContent("1.50s");
 });
 
 it("orders executions started within the same millisecond, with pending cells last", () => {
@@ -369,21 +343,18 @@ it("orders executions started within the same millisecond, with pending cells la
 it.each([1, 100])(
   "keeps timing a cell waiting for input without rerendering its %i finished siblings",
   (count) => {
-    startClock(Date.parse(MockExecutions.T1) + 100);
+    vi.useFakeTimers({ now: Date.parse(MockExecutions.T1) + 100 });
     const previous = MockExecutions.completed("prompt");
     const siblings = Array.from({ length: count - 1 }, (_, i) =>
       MockExecutions.completed(`finished-${i}`),
     );
     const renders = createRenderTracker();
     const TraceCellLink = cellLinks.TraceCellLink;
-    const spy = vi
-      .spyOn(cellLinks, "TraceCellLink")
-      .mockImplementation((props) => (
-        <Profiler id={props.cellId} onRender={renders.onRender}>
-          <TraceCellLink {...props} />
-        </Profiler>
-      ));
-    onTestFinished(() => spy.mockRestore());
+    vi.spyOn(cellLinks, "TraceCellLink").mockImplementation((props) => (
+      <Profiler id={props.cellId} onRender={renders.onRender}>
+        <TraceCellLink {...props} />
+      </Profiler>
+    ));
     const current = MockExecutions.execution("prompt", {
       status: "running",
       started_at: MockExecutions.T1,

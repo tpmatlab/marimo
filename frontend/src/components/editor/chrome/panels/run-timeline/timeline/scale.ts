@@ -1,6 +1,7 @@
 /* Copyright 2026 Marimo. All rights reserved. */
 
 import { clamp } from "@/utils/math";
+import { formatDuration } from "@/utils/time";
 
 const DAY_MS = 86_400_000;
 
@@ -60,18 +61,7 @@ export function timelineLabel(milliseconds: number) {
   if (milliseconds < 1000) {
     return `${Math.round(milliseconds)}ms`;
   }
-  const seconds = Math.round(milliseconds / 1000);
-  if (seconds < 60) {
-    return `${milliseconds / 1000}s`;
-  }
-
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) {
-    const remainder = seconds % 60;
-    return remainder === 0 ? `${minutes}m` : `${minutes}m ${remainder}s`;
-  }
-
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  return remainder === 0 ? `${hours}h` : `${hours}h ${remainder}m`;
+  return Math.round(milliseconds / 1000) < 60
+    ? `${milliseconds / 1000}s`
+    : formatDuration(milliseconds);
 }

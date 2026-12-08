@@ -3,7 +3,6 @@
 import type {
   CellId,
   ExecutionSkippedOutcomeOutput,
-  ExecutionStateOutput,
 } from "@marimo-team/client/protocol";
 import { Ban, Circle, CircleStop, CircleX, LoaderCircle } from "lucide-react";
 import { memo, useMemo } from "react";
@@ -23,14 +22,6 @@ const states = {
   cancelled: { label: "Cancelled", Icon: CircleStop },
 };
 
-function rowStatus(state: ExecutionStateOutput, isWaiting: boolean) {
-  if (state.status === "completed") {
-    return state.outcome;
-  }
-  const kind = isWaiting ? "waiting" : state.status;
-  return { kind } as const;
-}
-
 export const ExecutionRow = memo(function ExecutionRow({
   record,
   cellId,
@@ -41,20 +32,20 @@ export const ExecutionRow = memo(function ExecutionRow({
   bar,
 }: TraceRow & { bar: BarLayout | undefined }) {
   const { state, caused_by_id: causeId } = record;
-  const status = rowStatus(state, isWaiting);
+  const status =
+    state.status === "completed"
+      ? state.outcome
+      : ({ kind: isWaiting ? "waiting" : state.status } as const);
   const { label, Icon } = states[status.kind];
 
-  let message: string | undefined;
-  switch (status.kind) {
-    case "failed":
-      message = status.error.message;
-      break;
-    case "skipped":
-      message = status.message;
-      break;
-  }
+  const message =
+    status.kind === "failed"
+      ? status.error.message
+      : status.kind === "skipped"
+        ? status.message
+        : undefined;
   const description = message ? `${label} · ${message}` : label;
-  const codeLine = codePreview.trimStart().split("\n", 1)[0]?.trimEnd();
+  const codeLine = codePreview.trimStart().split("\n", 1)[0].trimEnd();
   const time = useMemo(
     () =>
       timestamp === null ? undefined : formatLogTimestamp(timestamp / 1000),
@@ -86,7 +77,17 @@ export const ExecutionRow = memo(function ExecutionRow({
         {status.kind === "skipped" ? (
           <SkipReason cellId={cellId} outcome={status} />
         ) : (
-          <ExecutionBar bar={bar} />
+          bar && (
+            <span
+              className="trace-fill"
+              aria-hidden="true"
+              data-open={bar.isRunning}
+              style={{
+                left: `calc(100% * ${bar.offsetMs} / var(--trace-extent))`,
+                width: `calc(100% * ${bar.widthMs} / var(--trace-extent))`,
+              }}
+            />
+          )
         )}
       </span>
       <span className="trace-detail" title={description}>
@@ -121,23 +122,6 @@ export const ExecutionRow = memo(function ExecutionRow({
     </li>
   );
 });
-
-function ExecutionBar({ bar }: { bar: BarLayout | undefined }) {
-  if (!bar) {
-    return null;
-  }
-  return (
-    <span
-      className="trace-fill"
-      aria-hidden="true"
-      data-open={bar.isRunning}
-      style={{
-        left: `calc(100% * ${bar.offsetMs} / var(--trace-extent))`,
-        width: `calc(100% * ${bar.widthMs} / var(--trace-extent))`,
-      }}
-    />
-  );
-}
 
 function SkipReason({
   cellId,

@@ -4,7 +4,7 @@ import type {
   CellId,
   ExecutionId,
   ExecutionOutput,
-  RunId,
+  RunOutput,
   RunStateOutput,
 } from "@marimo-team/client/protocol";
 import { dequal } from "dequal";
@@ -22,25 +22,19 @@ import { createKeyedAtomHook } from "@/core/state/create-keyed-atom-hook";
 import { MAX_PREVIEW_LENGTH } from "./run-history";
 import type { ExecutionSpan, RunTiming } from "./timeline/animation";
 import { timestampMs } from "./timeline/clock";
-import { useTimeline } from "./timeline/use-timeline";
 
 const hostExecutionsAtom = atom((get) => {
   const frame = get(activeNotebookFrameAtom);
   return frame && get(frame.notebookAtom) ? get(frame.executionsAtom) : null;
 });
 
-const useLiveRunState = createKeyedAtomHook((id: RunId | null) =>
+export const useRunState = createKeyedAtomHook((run: RunOutput | null) =>
   atom((get) =>
-    id === null ? undefined : get(hostExecutionsAtom)?.runs.get(id)?.state,
+    !run || run.state.status === "completed"
+      ? run?.state
+      : get(hostExecutionsAtom)?.runs.get(run.id)?.state,
   ),
 );
-
-export function useRunState(run: RetainedRun) {
-  const state = run.run?.state;
-  const completed = state?.status === "completed" ? state : null;
-  const liveState = useLiveRunState(completed ? null : run.id);
-  return completed ?? liveState;
-}
 
 type LiveStatus = "running" | "waiting";
 
@@ -58,7 +52,7 @@ function liveExecutionsAtom(members: RetainedRun["executions"]) {
       const statuses = new Map<ExecutionId, LiveStatus>();
       for (const { record } of running) {
         const execution = host?.executions.get(record.id);
-        if (execution?.record.state.status === "running") {
+        if (execution) {
           statuses.set(
             record.id,
             isWaitingForInput(execution) ? "waiting" : "running",
@@ -110,22 +104,15 @@ function getTimelineData(
     const liveStatus = live.get(record.id);
     const isRunning = state?.status !== "completed" && liveStatus !== undefined;
 
-    if (started !== null && (finished !== null || isRunning)) {
-      spans.set(record.id, { startedAt: started, finishedAt: finished });
-    }
-
-    if (
-      started !== null &&
-      (earliestStart === null || started < earliestStart)
-    ) {
-      earliestStart = started;
+    if (started !== null) {
+      earliestStart = Math.min(earliestStart ?? started, started);
+      if (finished !== null || isRunning) {
+        spans.set(record.id, { startedAt: started, finishedAt: finished });
+      }
     }
     const lastEvent = finished ?? started;
-    if (
-      lastEvent !== null &&
-      (latestEvent === null || lastEvent > latestEvent)
-    ) {
-      latestEvent = lastEvent;
+    if (lastEvent !== null) {
+      latestEvent = Math.max(latestEvent ?? lastEvent, lastEvent);
     }
 
     const cause = record.caused_by_id;
@@ -153,15 +140,10 @@ function getTimelineData(
   return { rows, timing };
 }
 
-export function useRunTimeline(
+export function useRunTrace(
   run: RetainedRun,
   state: RunStateOutput | undefined,
 ) {
   const live = useLiveExecutions(run.executions);
-  const { rows, timing } = useMemo(
-    () => getTimelineData(run, state, live),
-    [run, state, live],
-  );
-  const { frame, axisRef } = useTimeline(timing);
-  return { rows, frame, axisRef };
+  return useMemo(() => getTimelineData(run, state, live), [run, state, live]);
 }

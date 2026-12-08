@@ -465,6 +465,7 @@ export function createNotebookReplica(
         if (event.event === "reset") {
           store.set(generationAtom, (generation) => generation + 1);
           hostClock.reset();
+          return;
         }
       } catch (error) {
         // An event the replica cannot apply, such as another notebook's.
@@ -519,7 +520,7 @@ export function createNotebookReplica(
       if (after.phase !== "live") {
         return;
       }
-      hostClock.onLiveEvent(event.data);
+      hostClock.onLiveEvent(event.data.time);
 
       const executions = after.resources.executions.executions;
       switch (event.event) {

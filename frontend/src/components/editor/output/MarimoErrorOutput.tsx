@@ -41,20 +41,18 @@ import { CellLinkError } from "../links/cell-link";
 import { processTextForUrls } from "./console/text-rendering";
 
 function formatStopReason(message: string) {
-  const text = message.replace(/:\s*$/u, "");
-  const parts: (string | JSX.Element)[] = [];
-  let end = 0;
-  for (const match of text.matchAll(/`([^`\n]+)`/gu)) {
-    parts.push(
-      text.slice(end, match.index),
-      <InlineCode key={match.index} className="py-0 font-normal">
-        {match[1]}
-      </InlineCode>,
+  return message
+    .replace(/:\s*$/u, "")
+    .split(/`([^`\n]+)`/u)
+    .map((part, i) =>
+      i % 2 === 0 ? (
+        part
+      ) : (
+        <InlineCode key={i} className="py-0 font-normal">
+          {part}
+        </InlineCode>
+      ),
     );
-    end = match.index + match[0].length;
-  }
-  parts.push(text.slice(end));
-  return parts;
 }
 
 const CollapsibleTraceback = ({

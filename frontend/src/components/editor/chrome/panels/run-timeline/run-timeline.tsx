@@ -5,7 +5,8 @@ import type { CSSProperties } from "react";
 import type { RetainedRun } from "@/core/notebook/replica";
 import { ExecutionRow } from "./execution-row";
 import { timelineLabel } from "./timeline/scale";
-import { useRunTimeline } from "./use-run-trace";
+import { useTimeline } from "./timeline/use-timeline";
+import { useRunTrace } from "./use-run-trace";
 
 export function RunTimeline({
   run,
@@ -14,7 +15,8 @@ export function RunTimeline({
   run: RetainedRun;
   state: RunStateOutput | undefined;
 }) {
-  const { rows, frame, axisRef } = useRunTimeline(run, state);
+  const { rows, timing } = useRunTrace(run, state);
+  const { frame, axisRef } = useTimeline(timing);
   if (!frame) {
     return null;
   }

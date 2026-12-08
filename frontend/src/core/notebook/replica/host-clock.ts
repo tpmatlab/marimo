@@ -1,9 +1,6 @@
 /* Copyright 2026 Marimo. All rights reserved. */
 
-import type {
-  Attachment,
-  NotebookStreamEventOutput,
-} from "@marimo-team/client/protocol";
+import type { Attachment } from "@marimo-team/client/protocol";
 import { atom, type createStore } from "jotai/vanilla";
 
 /** Estimate host time even when the browser's wall clock is wrong. */
@@ -28,18 +25,12 @@ export function createHostClock(store: ReturnType<typeof createStore>) {
     }
   }
 
-  function onLiveEvent(data: NotebookStreamEventOutput["data"]) {
+  function onLiveEvent(time: string | undefined) {
     // After the first publication, trust the browser's elapsed time. Delivery delays vary.
-    if (
-      hasLiveTimestamp ||
-      !("time" in data) ||
-      typeof data.time !== "string"
-    ) {
-      return;
+    if (!hasLiveTimestamp && time !== undefined) {
+      setHostTime(Date.parse(time));
+      hasLiveTimestamp = true;
     }
-
-    setHostTime(Date.parse(data.time));
-    hasLiveTimestamp = true;
   }
 
   function reset() {

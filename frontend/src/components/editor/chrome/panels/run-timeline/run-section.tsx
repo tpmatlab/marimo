@@ -42,7 +42,7 @@ export function RunSection({
   const [userExpanded, setUserExpanded] = useState<boolean>();
   const isExpanded = userExpanded ?? isNewest;
   const Chevron = isExpanded ? ChevronDown : ChevronRight;
-  const state = useRunState(run);
+  const state = useRunState(run.run);
   const status =
     state?.status === "completed" ? state.outcome.kind : state?.status;
   const count = useMemo(

@@ -136,9 +136,6 @@
 .trace-rows {
   grid-row: 2;
   position: relative;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .trace-row {
@@ -154,7 +151,6 @@
 
 .trace-cell {
   line-height: 1.25rem;
-  font-size: 0.75rem;
   font-weight: 500;
 }
 
@@ -260,7 +256,6 @@
   grid-column: cell / -1;
   max-width: fit-content;
   color: var(--slate-11);
-  font-size: inherit;
 }
 
 .trace-node {

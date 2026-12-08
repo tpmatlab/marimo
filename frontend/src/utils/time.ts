@@ -73,3 +73,18 @@ export function formatElapsedTime(elapsedTime: number | null): string {
   }
   return `${milliseconds.toFixed(0).toString()}ms`;
 }
+
+/** Round to whole seconds and show at most two units, e.g. `1h 3m`. */
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(1, Math.round(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+  }
+  if (minutes > 0) {
+    return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+  }
+  return `${seconds}s`;
+}
