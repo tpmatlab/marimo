@@ -5,6 +5,7 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 import { useAtomValue, useSetAtom } from "jotai";
 import React, { memo, useEffect, useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
+import type { CellId } from "@/core/cells/ids";
 import { aiCompletionCellAtom, useAiCompletionCell } from "@/core/ai/state";
 import { maybeAddMarimoImport } from "@/core/cells/add-missing-import";
 import { useCellActions } from "@/core/cells/actions";
@@ -96,6 +97,8 @@ export interface CellEditorProps extends Pick<
   tooltipParentSelector?: string;
   /** Further editor extensions, for an editor outside the notebook. */
   extensions?: Extension[];
+  /** Called after this cell is split, with the id of the cell split off. */
+  onSplitCell?: (cellId: CellId, newCellId: CellId) => void;
 }
 
 const CellEditorInternal = ({
@@ -120,6 +123,7 @@ const CellEditorInternal = ({
   outputArea,
   tooltipParentSelector,
   extensions: extraExtensions,
+  onSplitCell,
 }: CellEditorProps) => {
   const aiCompletionCell = useAiCompletionCell(cellId);
   const setAiCompletionCell = useSetAtom(aiCompletionCellAtom);
@@ -134,7 +138,16 @@ const CellEditorInternal = ({
 
   const loading = status === "running" || status === "queued";
   const cellActions = useCellActions();
-  const splitCell = useSplitCellCallback();
+  const splitCellBase = useSplitCellCallback();
+  const splitCell = useEvent(
+    (opts: Parameters<typeof splitCellBase>[0]): CellId | null => {
+      const newCellId = splitCellBase(opts);
+      if (newCellId !== null) {
+        onSplitCell?.(opts.cellId, newCellId);
+      }
+      return newCellId;
+    },
+  );
 
   const isMarkdown = languageAdapter === "markdown";
 

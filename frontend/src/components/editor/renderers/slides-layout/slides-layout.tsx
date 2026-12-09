@@ -1,5 +1,5 @@
 /* Copyright 2026 Marimo. All rights reserved. */
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { numColumnsAtom } from "@/core/cells/layout";
 import type { CellId } from "@/core/cells/ids";
@@ -37,8 +37,21 @@ export const SlidesLayoutRenderer: React.FC<Props> = ({
   const activeSlideIndex = activeCellId
     ? slideCells.findIndex((c) => c.id === activeCellId)
     : startCellIndex;
+  // If the active cell disappears (e.g. it was deleted), stay where the user
+  // was instead of jumping back to the first slide.
+  const lastIndexRef = useRef(startCellIndex);
   const resolvedIndex =
-    activeSlideIndex === -1 ? startCellIndex : activeSlideIndex;
+    activeSlideIndex === -1
+      ? activeCellId == null
+        ? startCellIndex
+        : Math.max(0, Math.min(lastIndexRef.current, slideCells.length - 1))
+      : activeSlideIndex;
+  useEffect(() => {
+    lastIndexRef.current = resolvedIndex;
+    if (activeCellId != null && activeSlideIndex === -1) {
+      setActiveCellId(slideCells[resolvedIndex]?.id ?? null);
+    }
+  }, [activeCellId, activeSlideIndex, resolvedIndex, slideCells]);
   const isSpeakerReceiver = isSpeakerViewReceiver(
     kioskMode,
     window.location.search,

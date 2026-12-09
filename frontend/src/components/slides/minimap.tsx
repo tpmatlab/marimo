@@ -4,6 +4,11 @@ import { useDeleteCellCallback } from "@/components/editor/cell/useDeleteCell";
 import { outputIsStale } from "@/core/cells/cell";
 import { useCellPresentation } from "@/core/executions";
 import { useCellActions } from "@/core/cells/actions";
+import { maybeAddMarimoImport } from "@/core/cells/add-missing-import";
+import { autoInstantiateAtom } from "@/core/config/config";
+import { LanguageAdapters } from "@/core/codemirror/language/LanguageAdapters";
+import { MARKDOWN_INITIAL_HIDE_CODE } from "@/core/codemirror/language/languages/markdown";
+import { useAtomValue } from "jotai";
 import type { CellId } from "@/core/cells/ids";
 import { type CellColumnId, type Layout, useLayout } from "@/core/cells/layout";
 import { useEffect, useRef, useState } from "react";
@@ -36,7 +41,13 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { cn } from "@/utils/cn";
 import { Events } from "@/utils/events";
 import { Slide } from "./slide";
-import { InfoIcon, type LucideIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  InfoIcon,
+  type LucideIcon,
+  PlusIcon,
+  SquareMIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import {
   ContextMenu,
@@ -90,8 +101,8 @@ interface SlideThumbnailRowProps extends React.HTMLAttributes<HTMLDivElement> {
   isVisible?: boolean;
   isNoOutput?: boolean;
   slideType?: SlideType;
-  onInsertAbove?: () => void;
-  onInsertBelow?: () => void;
+  onInsertAbove?: (language: InsertLanguage) => void;
+  onInsertBelow?: (language: InsertLanguage) => void;
   onDelete?: () => void;
   ref?: React.Ref<HTMLDivElement>;
 }
@@ -239,9 +250,22 @@ export const SlidesMinimap = ({
   );
   const dimensions = computeThumbnailDimensions(thumbnailWidth);
 
-  const insertCell = (cellId: CellId, before: boolean) => {
+  const autoInstantiate = useAtomValue(autoInstantiateAtom);
+  const insertCell = (
+    cellId: CellId,
+    before: boolean,
+    language: InsertLanguage = "python",
+  ) => {
+    const markdown = language === "markdown";
+    if (markdown) {
+      maybeAddMarimoImport({ autoInstantiate, createCell });
+    }
     createCell({
       ...(before ? { before: cellId } : { after: cellId }),
+      ...(markdown && {
+        code: LanguageAdapters.markdown.defaultCode,
+        config: { hide_code: MARKDOWN_INITIAL_HIDE_CODE },
+      }),
       focus: false,
     });
   };
@@ -332,9 +356,11 @@ export const SlidesMinimap = ({
               skippedIds,
             })}
             onInsertAbove={
-              index === 0 ? () => insertCell(cell.id, true) : undefined
+              index === 0
+                ? (language) => insertCell(cell.id, true, language)
+                : undefined
             }
-            onInsertBelow={() => insertCell(cell.id, false)}
+            onInsertBelow={(language) => insertCell(cell.id, false, language)}
             onDelete={() => deleteCell({ cellId: cell.id })}
             onClick={() => onSlideClick(index)}
           />
@@ -380,9 +406,11 @@ export const SlidesMinimap = ({
                   : null
               }
               onInsertAbove={
-                index === 0 ? () => insertCell(cell.id, true) : undefined
+                index === 0
+                  ? (language) => insertCell(cell.id, true, language)
+                  : undefined
               }
-              onInsertBelow={() => insertCell(cell.id, false)}
+              onInsertBelow={(language) => insertCell(cell.id, false, language)}
               onDelete={() => deleteCell({ cellId: cell.id })}
               onClick={() => onSlideClick(index)}
             />
@@ -430,8 +458,8 @@ interface SortableSlideThumbnailProps {
   isVisible?: boolean;
   isNoOutput?: boolean;
   slideType?: SlideType;
-  onInsertAbove?: () => void;
-  onInsertBelow?: () => void;
+  onInsertAbove?: (language: InsertLanguage) => void;
+  onInsertBelow?: (language: InsertLanguage) => void;
   onDelete?: () => void;
   onClick?: () => void;
 }
@@ -563,10 +591,16 @@ const SlideThumbnailRow = ({
       <ContextMenuTrigger asChild={true}>{row}</ContextMenuTrigger>
       <ContextMenuContent>
         {onInsertBelow && (
-          <ContextMenuItem onSelect={onInsertBelow}>
-            <PlusIcon className="mr-2 h-3.5 w-3.5" />
-            Add cell
-          </ContextMenuItem>
+          <>
+            <ContextMenuItem onSelect={() => onInsertBelow("python")}>
+              <PlusIcon className="mr-2 h-3.5 w-3.5" />
+              Add Python cell
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={() => onInsertBelow("markdown")}>
+              <SquareMIcon className="mr-2 h-3.5 w-3.5" />
+              Add Markdown cell
+            </ContextMenuItem>
+          </>
         )}
         <ContextMenuSeparator />
         {onDelete && (
@@ -580,38 +614,70 @@ const SlideThumbnailRow = ({
   );
 };
 
+type InsertLanguage = "python" | "markdown";
+
 const InsertCellLine = ({
   position,
   onInsert,
 }: {
   position: "above" | "below";
-  onInsert: () => void;
+  onInsert: (language: InsertLanguage) => void;
 }) => {
   return (
-    <Tooltip content="Add Python cell">
-      <button
-        type="button"
-        aria-label="Add Python cell"
-        data-testid="minimap-insert-cell"
-        className={cn(
-          "absolute left-0 right-0 z-30 flex h-3 items-center justify-center",
-          "opacity-0 transition-opacity hover:opacity-80 focus-visible:opacity-100 focus:outline-hidden",
-          position === "below"
-            ? "bottom-0 translate-y-1/2"
-            : "top-0 -translate-y-1/2",
-        )}
-        // Stop the pointer event from reaching the row's drag sensor / click.
-        onPointerDown={Events.stopPropagation()}
-        onClick={Events.stopPropagation(onInsert)}
+    <div
+      className={cn(
+        "absolute left-0 right-0 z-30 flex h-3 items-center justify-center gap-1.5",
+        "opacity-0 transition-opacity hover:opacity-80 focus-within:opacity-100",
+        position === "below"
+          ? "bottom-0 translate-y-1/2"
+          : "top-0 -translate-y-1/2",
+      )}
+      // Stop the pointer event from reaching the row's drag sensor / click.
+      onPointerDown={Events.stopPropagation()}
+      onClick={Events.stopPropagation()}
+    >
+      <span className="absolute left-2 right-2 h-px rounded-full bg-blue-500" />
+      <InsertCellButton
+        label="Add Python cell"
+        testId="minimap-insert-cell"
+        onClick={() => onInsert("python")}
       >
-        <span className="absolute left-2 right-2 h-px rounded-full bg-blue-500" />
-        <span className="relative flex h-3 w-3 items-center justify-center rounded-full bg-blue-500 text-background shadow-xs">
-          <PlusIcon className="h-2 w-2" strokeWidth={3} />
-        </span>
-      </button>
-    </Tooltip>
+        <PlusIcon className="h-2 w-2" strokeWidth={3} />
+      </InsertCellButton>
+      <InsertCellButton
+        label="Add Markdown cell"
+        testId="minimap-insert-markdown-cell"
+        onClick={() => onInsert("markdown")}
+      >
+        <span className="text-[8px] font-bold leading-none">M</span>
+      </InsertCellButton>
+    </div>
   );
 };
+
+const InsertCellButton = ({
+  label,
+  testId,
+  onClick,
+  children,
+}: {
+  label: string;
+  testId: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) => (
+  <Tooltip content={label}>
+    <button
+      type="button"
+      aria-label={label}
+      data-testid={testId}
+      className="relative flex h-3 w-3 items-center justify-center rounded-full bg-blue-500 text-background shadow-xs focus:outline-hidden"
+      onClick={Events.stopPropagation(onClick)}
+    >
+      {children}
+    </button>
+  </Tooltip>
+);
 
 const SlideThumbnailCard = ({
   cell,

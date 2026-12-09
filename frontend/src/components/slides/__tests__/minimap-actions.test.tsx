@@ -119,6 +119,21 @@ describe("SlidesMinimap insert lines", () => {
     fireEvent.click(inserts[2]);
     expect(createCell).toHaveBeenLastCalledWith({ after: B, focus: false });
   });
+
+  it("inserts a markdown cell from the markdown button", () => {
+    renderMinimap();
+    const inserts = screen.getAllByTestId("minimap-insert-markdown-cell");
+    expect(inserts).toHaveLength(3);
+
+    fireEvent.click(inserts[1]);
+    expect(createCell).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        after: A,
+        focus: false,
+        code: expect.stringContaining("mo.md("),
+      }),
+    );
+  });
 });
 
 describe("SlidesMinimap context menu", () => {
@@ -128,11 +143,24 @@ describe("SlidesMinimap context menu", () => {
     fireEvent.contextMenu(row!);
   };
 
-  it('"Add cell" inserts a blank cell below the row', () => {
+  it('"Add Python cell" inserts a blank cell below the row', () => {
     const { container } = renderMinimap();
     openRowMenu(container, A);
-    fireEvent.click(screen.getByText("Add cell"));
+    fireEvent.click(screen.getByText("Add Python cell"));
     expect(createCell).toHaveBeenCalledWith({ after: A, focus: false });
+  });
+
+  it('"Add Markdown cell" inserts a markdown cell below the row', () => {
+    const { container } = renderMinimap();
+    openRowMenu(container, A);
+    fireEvent.click(screen.getByText("Add Markdown cell"));
+    expect(createCell).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        after: A,
+        focus: false,
+        code: expect.stringContaining("mo.md("),
+      }),
+    );
   });
 
   it('"Delete cell" deletes the row\'s cell', () => {

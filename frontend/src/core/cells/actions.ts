@@ -3,6 +3,7 @@
 /** Notebook operations that edit the document and then adjust the editor. */
 
 import { historyField } from "@codemirror/commands";
+import type { EditorView } from "@codemirror/view";
 import {
   atom,
   type Getter,
@@ -192,8 +193,15 @@ export const setCellCodeAtom = atom(
  */
 export const splitCellAtom = atom(
   null,
-  (get, set, { cellId }: { cellId: CellId }): CellId | null => {
-    const view = get(notebookAtom).cellHandles[cellId]?.current?.editorView;
+  (
+    get,
+    set,
+    { cellId, view: givenView }: { cellId: CellId; view?: EditorView },
+  ): CellId | null => {
+    // Editors outside the notebook view (e.g. the slides layout) are not
+    // registered in `cellHandles`, so prefer the view the caller passes in.
+    const view =
+      givenView ?? get(notebookAtom).cellHandles[cellId]?.current?.editorView;
     if (!view) {
       return null;
     }

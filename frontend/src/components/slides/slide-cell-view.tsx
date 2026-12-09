@@ -15,6 +15,7 @@ import { Slide as CellOutputSlide } from "@/components/slides/slide";
 import { maybeAddMarimoImport } from "@/core/cells/add-missing-import";
 import { outputIsStale } from "@/core/cells/cell";
 import { useCellActions } from "@/core/cells/actions";
+import { useOnSlideCellSplit } from "./slide-split-context";
 import { autoInstantiateAtom, useUserConfig } from "@/core/config/config";
 import {
   cellRunReason,
@@ -42,6 +43,7 @@ export const SlideCellView = ({ cell }: { cell: RuntimeCell }) => {
   const runCell = useRunCell(cell.id);
   const connection = useAtomValue(connectionAtom);
   const { createCell } = useCellActions();
+  const onSplitCell = useOnSlideCellSplit();
   const autoInstantiate = useAtomValue(autoInstantiateAtom);
   const editorViewRef = useRef<EditorView | null>(null);
   const editorViewParentRef = useRef<HTMLDivElement | null>(null);
@@ -166,6 +168,7 @@ export const SlideCellView = ({ cell }: { cell: RuntimeCell }) => {
         // viewport so they stay visible when presenting fullscreen; `#App` sits
         // outside the fullscreened subtree and would never paint.
         tooltipParentSelector=".reveal-viewport"
+        onSplitCell={onSplitCell}
       />
       {toolbar}
     </div>

@@ -54,6 +54,11 @@ import {
   SlideCellView,
 } from "@/components/slides/slide-cell-view";
 import { SlideNotesEditor } from "./slide-notes-editor";
+import { useRunCells } from "@/components/editor/cell/useRunCells";
+import {
+  SlideCellSplitContext,
+  slideTypeForSplit,
+} from "./slide-split-context";
 import { buildSubslideNotes, NOTES_DIVIDER } from "./slide-notes";
 import { cn } from "@/utils/cn";
 import { isIslands } from "@/core/islands/utils";
@@ -491,6 +496,21 @@ const RevealSlidesComponent = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const deckRef = useRef<RevealApi | null>(null);
+
+  // A cell split in the slides view continues the same slide: the new cell
+  // becomes a fragment of it (or stays skipped if the original is skipped).
+  // Both halves are run, since a cell without output is hidden from the deck.
+  const runCells = useRunCells();
+  const handleCellSplit = useEvent((cellId: CellId, newCellId: CellId) => {
+    const cells = new Map(layout.cells);
+    cells.set(newCellId, {
+      type: slideTypeForSplit(layout.cells.get(cellId)?.type),
+    });
+    setLayout({ ...layout, cells });
+    requestAnimationFrame(() => {
+      void runCells([cellId, newCellId]);
+    });
+  });
   const { width, height } = useSlideViewportSize(containerRef);
   const isFullscreen = useFullScreenElement() != null;
   const [slideScale, setSlideScale] = useState(1);
@@ -950,40 +970,42 @@ const RevealSlidesComponent = ({
   }
 
   return (
-    <div className="flex-1 min-w-0 flex flex-row gap-3">
-      <PanelGroup
-        direction="vertical"
-        autoSaveId="marimo:slides:notes-panel"
-        className="flex-1 min-w-0"
-      >
-        <Panel defaultSize={92} minSize={60}>
-          {slideArea}
-        </Panel>
-        <PanelResizeHandle
-          className="mo-slides-notes-resize"
-          hitAreaMargins={{ coarse: 12, fine: 4 }}
-          disabled={isFullscreen}
-        />
-        <Panel
-          defaultSize={10}
-          minSize={4}
-          collapsible={true}
-          collapsedSize={4}
+    <SlideCellSplitContext.Provider value={handleCellSplit}>
+      <div className="flex-1 min-w-0 flex flex-row gap-3">
+        <PanelGroup
+          direction="vertical"
+          autoSaveId="marimo:slides:notes-panel"
+          className="flex-1 min-w-0"
         >
-          <SlideNotesEditor
-            layout={layout}
-            setLayout={setLayout}
-            cellId={activeConfigCell?.id}
+          <Panel defaultSize={92} minSize={60}>
+            {slideArea}
+          </Panel>
+          <PanelResizeHandle
+            className="mo-slides-notes-resize"
+            hitAreaMargins={{ coarse: 12, fine: 4 }}
+            disabled={isFullscreen}
           />
-        </Panel>
-      </PanelGroup>
-      <SlideSidebar
-        configWidth={configWidth}
-        layout={layout}
-        setLayout={setLayout}
-        activeConfigCell={activeConfigCell}
-      />
-    </div>
+          <Panel
+            defaultSize={10}
+            minSize={4}
+            collapsible={true}
+            collapsedSize={4}
+          >
+            <SlideNotesEditor
+              layout={layout}
+              setLayout={setLayout}
+              cellId={activeConfigCell?.id}
+            />
+          </Panel>
+        </PanelGroup>
+        <SlideSidebar
+          configWidth={configWidth}
+          layout={layout}
+          setLayout={setLayout}
+          activeConfigCell={activeConfigCell}
+        />
+      </div>
+    </SlideCellSplitContext.Provider>
   );
 };
 

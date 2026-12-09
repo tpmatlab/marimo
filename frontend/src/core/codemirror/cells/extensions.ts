@@ -299,7 +299,7 @@ function cellKeymaps({
         stopPropagation: true,
         run: (ev) => {
           const actions = ev.state.facet(cellActionsState);
-          actions.splitCell({ cellId });
+          actions.splitCell({ cellId, view: ev });
           if (!actions.moveToNextCell) {
             return true;
           }
