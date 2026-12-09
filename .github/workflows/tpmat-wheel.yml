@@ -1,0 +1,65 @@
+# Builds the TPMaT fork as a wheel with a local version tag (`<upstream>+tpmat.N`).
+# Push a `tpmat-N` tag to publish a GitHub release with the wheel attached,
+# or run it by hand to get the wheel as a workflow artifact.
+name: TPMaT wheel
+
+on:
+  push:
+    tags:
+      - "tpmat-*"
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number N (version becomes <upstream>+tpmat.N)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ⬇️ Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: 📦 Build frontend
+        uses: ./.github/actions/build-frontend
+
+      - name: 🐍 Setup uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - name: 🔢 Set version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+          INPUT_BUILD: ${{ inputs.build }}
+        run: |
+          build="${INPUT_BUILD:-${TAG#tpmat-}}"
+          case "$build" in
+            ''|*[!0-9]*) echo "Build number must be an integer, got '$build'"; exit 1 ;;
+          esac
+          base="$(uv version --short)"
+          version="${base%%+*}+tpmat.${build}"
+          uv version --frozen "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: 📦 Build wheel
+        run: uv build --wheel
+
+      - name: ⬆️ Upload wheel artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: marimo-${{ steps.version.outputs.version }}
+          path: dist/*.whl
+
+      - name: 🚀 Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "$TAG" dist/*.whl \
+            --title "marimo $VERSION" \
+            --notes "TPMaT slides build of marimo, version \`$VERSION\`. See the [README](https://github.com/${GITHUB_REPOSITORY}/blob/tpmat-slides/.github/README.md#install) for installation and [AUTHORSHIP.md](https://github.com/${GITHUB_REPOSITORY}/blob/tpmat-slides/AUTHORSHIP.md) for code provenance."
