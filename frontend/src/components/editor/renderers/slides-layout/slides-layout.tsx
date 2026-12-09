@@ -9,6 +9,7 @@ import type { SlidesLayout } from "./types";
 import { computeSlideCellsInfo } from "./compute-slide-cells";
 import { SlidesMinimap } from "@/components/slides/minimap";
 import { isSpeakerViewReceiver } from "@/components/slides/speaker-view";
+import { useSlideClipboard } from "@/components/slides/use-slide-clipboard";
 import useEvent from "react-use-event-hook";
 
 type Props = ICellRendererProps<SlidesLayout>;
@@ -33,6 +34,12 @@ export const SlidesLayoutRenderer: React.FC<Props> = ({
 
   const { slideCells, skippedIds, noOutputIds, slideTypes, startCellIndex } =
     useMemo(() => computeSlideCellsInfo(cells, layout), [cells, layout]);
+  const getSlideActions = useSlideClipboard({
+    cells,
+    layout,
+    setLayout,
+    enabled: !isReading,
+  });
 
   const activeSlideIndex = activeCellId
     ? slideCells.findIndex((c) => c.id === activeCellId)
@@ -119,6 +126,7 @@ export const SlidesLayoutRenderer: React.FC<Props> = ({
         noOutputIds={noOutputIds}
         slideTypes={slideTypes}
         onSlideClick={handleSlideChange}
+        getSlideActions={getSlideActions}
       />
       {slides}
     </div>

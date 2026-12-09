@@ -11,7 +11,7 @@ import { MARKDOWN_INITIAL_HIDE_CODE } from "@/core/codemirror/language/languages
 import { useAtomValue } from "jotai";
 import type { CellId } from "@/core/cells/ids";
 import { type CellColumnId, type Layout, useLayout } from "@/core/cells/layout";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ICellRendererProps } from "../editor/renderers/types";
 import type {
   SlideType,
@@ -42,7 +42,11 @@ import { cn } from "@/utils/cn";
 import { Events } from "@/utils/events";
 import { Slide } from "./slide";
 import {
+  BookmarkPlusIcon,
+  ClipboardPasteIcon,
+  CopyIcon,
   InfoIcon,
+  LayoutTemplateIcon,
   type LucideIcon,
   PlusIcon,
   SquareMIcon,
@@ -54,8 +58,13 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { type SlideGroupRole, slideGroupRoles } from "./slide-clipboard";
+import type { SlideRowActions } from "./use-slide-clipboard";
 import { Logger } from "@/utils/Logger";
 import { SLIDE_TYPE_OPTIONS_BY_VALUE } from "./slide-form";
 
@@ -104,6 +113,8 @@ interface SlideThumbnailRowProps extends React.HTMLAttributes<HTMLDivElement> {
   onInsertAbove?: (language: InsertLanguage) => void;
   onInsertBelow?: (language: InsertLanguage) => void;
   onDelete?: () => void;
+  slideActions?: SlideRowActions;
+  groupRole?: SlideGroupRole;
   ref?: React.Ref<HTMLDivElement>;
 }
 
@@ -118,6 +129,8 @@ interface SlidesMinimapProps {
   noOutputIds?: ReadonlySet<CellId>;
   slideTypes?: ReadonlyMap<CellId, SlideType>;
   onSlideClick: (index: number) => void;
+  /** Slide-level actions (copy/paste, masters) for a row's context menu. */
+  getSlideActions?: (cellId: CellId) => SlideRowActions;
 }
 
 interface ThumbnailVisual {
@@ -238,6 +251,7 @@ export const SlidesMinimap = ({
   noOutputIds,
   slideTypes,
   onSlideClick,
+  getSlideActions,
 }: SlidesMinimapProps) => {
   const layout = useLayout();
   const { moveCellToIndex, createCell } = useCellActions();
@@ -249,6 +263,18 @@ export const SlidesMinimap = ({
     null,
   );
   const dimensions = computeThumbnailDimensions(thumbnailWidth);
+  // Fragments and sub-slides are drawn indented under the slide they belong to.
+  const memberDimensions = computeThumbnailDimensions(
+    thumbnailWidth - GROUP_INDENT,
+  );
+  const groupRoles = useMemo(
+    () =>
+      slideGroupRoles({
+        cellIds: cells.map((c) => c.id),
+        getType: (id) => slideTypes?.get(id),
+      }),
+    [cells, slideTypes],
+  );
 
   const autoInstantiate = useAtomValue(autoInstantiateAtom);
   const insertCell = (
@@ -390,7 +416,13 @@ export const SlidesMinimap = ({
             <SortableSlideThumbnail
               key={cell.id}
               cell={cell}
-              dimensions={dimensions}
+              dimensions={
+                groupRoles.get(cell.id) === "member"
+                  ? memberDimensions
+                  : dimensions
+              }
+              groupRole={groupRoles.get(cell.id)}
+              slideActions={getSlideActions?.(cell.id)}
               isActive={activeId === cell.id}
               isActiveSlide={cell.id === activeCellId}
               isVisible={visibleIds.has(cell.id)}
@@ -462,6 +494,8 @@ interface SortableSlideThumbnailProps {
   onInsertBelow?: (language: InsertLanguage) => void;
   onDelete?: () => void;
   onClick?: () => void;
+  slideActions?: SlideRowActions;
+  groupRole?: SlideGroupRole;
 }
 
 const SortableSlideThumbnail = ({
@@ -477,6 +511,8 @@ const SortableSlideThumbnail = ({
   onInsertBelow,
   onDelete,
   onClick,
+  slideActions,
+  groupRole,
 }: SortableSlideThumbnailProps) => {
   const { attributes, listeners, setNodeRef } = useSortable({
     id: cell.id,
@@ -497,6 +533,8 @@ const SortableSlideThumbnail = ({
       onInsertBelow={onInsertBelow}
       onDelete={onDelete}
       onClick={onClick}
+      slideActions={slideActions}
+      groupRole={groupRole}
       {...attributes}
       {...listeners}
     />
@@ -518,12 +556,16 @@ const SlideThumbnailRow = ({
   onInsertBelow,
   onDelete,
   onClick,
+  slideActions,
+  groupRole,
   ref,
   ...props
 }: SlideThumbnailRowProps) => {
+  const isMember = groupRole === "member";
   const rowStyle: React.CSSProperties = {
     paddingTop: MINIMAP_GAP,
     paddingBottom: MINIMAP_GAP,
+    paddingLeft: isMember ? GROUP_INDENT : undefined,
     ...style,
   };
 
@@ -554,6 +596,13 @@ const SlideThumbnailRow = ({
       onKeyDown={handleKeyDown}
       {...props}
     >
+      {isMember && (
+        // Bracket tying a fragment/sub-slide to the slide above it.
+        <div
+          data-testid="minimap-group-bar"
+          className="pointer-events-none absolute bottom-0 left-1.5 top-0 w-0.5 rounded-full bg-blue-400/70"
+        />
+      )}
       {dropIndicator && (
         <div
           className={cn(
@@ -602,6 +651,7 @@ const SlideThumbnailRow = ({
             </ContextMenuItem>
           </>
         )}
+        {slideActions && <SlideActionItems actions={slideActions} />}
         <ContextMenuSeparator />
         {onDelete && (
           <ContextMenuItem variant="danger" onSelect={onDelete}>
@@ -615,6 +665,63 @@ const SlideThumbnailRow = ({
 };
 
 type InsertLanguage = "python" | "markdown";
+
+const GROUP_INDENT = 16;
+
+const SlideActionItems = ({ actions }: { actions: SlideRowActions }) => (
+  <>
+    <ContextMenuSeparator />
+    <ContextMenuItem onSelect={actions.copy}>
+      <CopyIcon className="mr-2 h-3.5 w-3.5" />
+      Copy slide
+    </ContextMenuItem>
+    <ContextMenuItem onSelect={actions.paste}>
+      <ClipboardPasteIcon className="mr-2 h-3.5 w-3.5" />
+      Paste slide after
+    </ContextMenuItem>
+    <ContextMenuSeparator />
+    <ContextMenuItem onSelect={actions.saveAsMaster}>
+      <BookmarkPlusIcon className="mr-2 h-3.5 w-3.5" />
+      Save slide as master…
+    </ContextMenuItem>
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>
+        <LayoutTemplateIcon className="mr-2 h-3.5 w-3.5" />
+        New slide from master
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent>
+        {actions.masters.length === 0 ? (
+          <ContextMenuItem disabled={true}>No masters yet</ContextMenuItem>
+        ) : (
+          actions.masters.map((master) => (
+            <ContextMenuSub key={master.id}>
+              <ContextMenuSubTrigger>{master.name}</ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                <ContextMenuItem
+                  onSelect={() => actions.insertFromMaster(master, false)}
+                >
+                  Empty layout
+                </ContextMenuItem>
+                <ContextMenuItem
+                  onSelect={() => actions.insertFromMaster(master, true)}
+                >
+                  With content
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  variant="danger"
+                  onSelect={() => actions.deleteMaster(master)}
+                >
+                  Delete master
+                </ContextMenuItem>
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          ))
+        )}
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  </>
+);
 
 const InsertCellLine = ({
   position,

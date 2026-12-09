@@ -28,6 +28,9 @@ from marimo._server.api.endpoints.packages import router as packages_router
 from marimo._server.api.endpoints.pair import pair_router
 from marimo._server.api.endpoints.secrets import router as secrets_router
 from marimo._server.api.endpoints.sql import router as sql_router
+from marimo._server.api.endpoints.slide_masters import (
+    router as slide_masters_router,
+)
 from marimo._server.api.endpoints.storage import router as storage_router
 from marimo._server.api.endpoints.terminal import router as terminal_router
 from marimo._server.api.endpoints.ws_endpoint import router as ws_router
@@ -65,6 +68,11 @@ def build_routes(base_url: str = "") -> list[BaseRoute]:
         datasources_router, prefix="/api/datasources", name="datasources"
     )
     app_router.include_router(sql_router, prefix="/api/sql", name="sql")
+    app_router.include_router(
+        slide_masters_router,
+        prefix="/api/tpmat/slide-masters",
+        name="slide_masters",
+    )
     app_router.include_router(
         storage_router, prefix="/api/storage", name="storage"
     )
