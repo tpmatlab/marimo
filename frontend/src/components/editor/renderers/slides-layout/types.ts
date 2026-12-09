@@ -6,11 +6,24 @@ import type { CellId } from "@/core/cells/ids";
 const SlideTypeSchema = z.enum(["slide", "sub-slide", "fragment", "skip"]);
 export type SlideType = z.infer<typeof SlideTypeSchema>;
 
+/**
+ * Free placement of a block on the 1280x720 slide canvas, set in Arrange
+ * mode. `h` is optional: without it the block keeps its natural height.
+ */
+const SlidePositionSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  w: z.number(),
+  h: z.number().optional(),
+});
+export type SlidePosition = z.infer<typeof SlidePositionSchema>;
+
 const SlideConfigSchema = z
   .looseObject({
     type: SlideTypeSchema.optional().catch(undefined),
     speakerNotes: z.string().optional().catch(undefined),
     showCode: z.boolean().optional().catch(undefined),
+    position: SlidePositionSchema.optional().catch(undefined),
   })
   .catch({});
 export type SlideConfig = z.infer<typeof SlideConfigSchema>;

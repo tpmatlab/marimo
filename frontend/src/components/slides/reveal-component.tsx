@@ -2,6 +2,7 @@
 
 import {
   type CSSProperties,
+  type ReactNode,
   startTransition,
   useEffect,
   useMemo,
@@ -10,7 +11,7 @@ import {
   Fragment as ReactFragment,
 } from "react";
 import useEvent from "react-use-event-hook";
-import { CodeIcon, ExpandIcon, EyeOffIcon } from "lucide-react";
+import { CodeIcon, ExpandIcon, EyeOffIcon, MoveIcon } from "lucide-react";
 import { Deck, Fragment, Slide, Stack } from "@revealjs/react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { cellDomProps } from "@/components/editor/common";
@@ -54,6 +55,8 @@ import {
   SlideCellView,
 } from "@/components/slides/slide-cell-view";
 import { SlideNotesEditor } from "./slide-notes-editor";
+import { positionStyle } from "./slide-arrange";
+import { ArrangeOverlay } from "./arrange-overlay";
 import { useRunCells } from "@/components/editor/cell/useRunCells";
 import {
   SlideCellSplitContext,
@@ -393,6 +396,44 @@ const SubslideView = ({
     block.cells.some((cell) => resolveShowCode(cell.id)),
   );
 
+  const flowBlocks: ReactNode[] = [];
+  const positionedBlocks: ReactNode[] = [];
+  subslide.blocks.forEach((block, i) => {
+    const rendered = block.cells.map((cell) => {
+      if (!resolveShowCode(cell.id)) {
+        return <CellOutputBlock key={cell.id} cell={cell} />;
+      }
+      return isEditable ? (
+        <SlideCellView key={cell.id} cell={cell} />
+      ) : (
+        <SlideCellReadOnlyView key={cell.id} cell={cell} />
+      );
+    });
+    const key = block.cells[0].id;
+    const position = slideConfigs.get(key)?.position;
+    const style: CSSProperties | undefined = position
+      ? { ...positionStyle(position), pointerEvents: "auto" }
+      : undefined;
+    const target = position ? positionedBlocks : flowBlocks;
+    if (block.isFragment) {
+      const cumulative = cumulativeByBlock.get(i);
+      target.push(
+        <Fragment key={key} as="div" style={style}>
+          {rendered}
+          {cumulative && <NotesAside text={cumulative} />}
+        </Fragment>,
+      );
+    } else if (style) {
+      target.push(
+        <div key={key} style={style}>
+          {rendered}
+        </div>,
+      );
+    } else {
+      target.push(<ReactFragment key={key}>{rendered}</ReactFragment>);
+    }
+  });
+
   return (
     <Slide>
       <SlideScrollContainer>
@@ -404,31 +445,17 @@ const SubslideView = ({
           }
           style={contentStyle}
         >
-          {subslide.blocks.map((block, i) => {
-            const rendered = block.cells.map((cell) => {
-              if (!resolveShowCode(cell.id)) {
-                return <CellOutputBlock key={cell.id} cell={cell} />;
-              }
-              return isEditable ? (
-                <SlideCellView key={cell.id} cell={cell} />
-              ) : (
-                <SlideCellReadOnlyView key={cell.id} cell={cell} />
-              );
-            });
-            if (block.isFragment) {
-              const cumulative = cumulativeByBlock.get(i);
-              return (
-                <Fragment key={block.cells[0].id} as="div">
-                  {rendered}
-                  {cumulative && <NotesAside text={cumulative} />}
-                </Fragment>
-              );
-            }
-            return (
-              <ReactFragment key={block.cells[0].id}>{rendered}</ReactFragment>
-            );
-          })}
+          {flowBlocks}
         </div>
+        {positionedBlocks.length > 0 && (
+          // Blocks placed in Arrange mode sit on the slide canvas itself.
+          <div
+            className="mo-slide-positioned"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {positionedBlocks}
+          </div>
+        )}
       </SlideScrollContainer>
       {/* Outside any `.fragment`: shown only before any fragment is revealed. */}
       {slideLevel && <NotesAside text={slideLevel} />}
@@ -614,6 +641,27 @@ const RevealSlidesComponent = ({
       }),
     [composition, slideCells],
   );
+
+  // Arrange mode: free placement of the current slide's blocks.
+  const canArrange = mode !== "read";
+  const [arranging, setArranging] = useState(false);
+  const arrangeSubslide = useMemo(() => {
+    if (!arranging || !activeConfigCell) {
+      return undefined;
+    }
+    for (const stack of composition.stacks) {
+      for (const sub of stack.subslides) {
+        if (sub.blocks.some((b) => b.cells[0].id === activeConfigCell.id)) {
+          return sub;
+        }
+      }
+    }
+    return undefined;
+  }, [arranging, activeConfigCell, composition]);
+  useEffect(() => {
+    // Keep reveal's arrow-key navigation from moving the deck underneath.
+    deckRef.current?.configure({ keyboard: !arranging });
+  }, [arranging]);
 
   const deckTransition = layout.deck?.transition ?? DEFAULT_DECK_TRANSITION;
   const slideContentStyle = resolveSlideContentStyle(
@@ -902,7 +950,36 @@ const RevealSlidesComponent = ({
             </div>
           </div>
         )}
+        {arranging && (
+          <ArrangeOverlay
+            key={activeConfigCell?.id}
+            subslide={arrangeSubslide}
+            layout={layout}
+            setLayout={setLayout}
+            scale={slideScale}
+            contentStyle={slideContentStyle}
+            onClose={() => setArranging(false)}
+          />
+        )}
         <div className="absolute top-2 right-2 z-20 opacity-0 group-hover:opacity-70 text-muted-foreground transition-opacity">
+          {canArrange && (
+            <Tooltip content={arranging ? "Done arranging" : "Arrange blocks"}>
+              <Button
+                data-testid="marimo-plugin-slides-arrange"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  "text-muted-foreground h-7 w-7",
+                  arranging && "text-foreground bg-muted",
+                )}
+                aria-pressed={arranging}
+                aria-label="Arrange blocks"
+                onClick={() => setArranging((v) => !v)}
+              >
+                <MoveIcon className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+          )}
           {codeToggleEnabled && (
             <Tooltip
               content={
