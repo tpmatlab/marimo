@@ -12,7 +12,9 @@ _DISTRIBUTIONS = (
 def _get_version() -> str:
     for distribution in _DISTRIBUTIONS:
         try:
-            return version(distribution)
+            # Drop a local version tag (e.g. "+tpmat.4") so notebooks record
+            # the public version in `__generated_with`.
+            return version(distribution).split("+", 1)[0]
         except PackageNotFoundError:
             continue
 
