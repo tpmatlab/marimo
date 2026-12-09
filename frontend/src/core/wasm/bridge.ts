@@ -48,7 +48,7 @@ import { PyodideRouter } from "./router";
 import { getWorkerRPC, type PersistNotebookRequest } from "./rpc";
 import { getWasmRuntimeConfig } from "./runtime-config";
 import { createShareableLink } from "./share";
-import { wasmInitStateAtom } from "./state";
+import { wasmInitStateAtom, wasmNotebookInitializedAtom } from "./state";
 import { fallbackFileStore, notebookFileStore } from "./store";
 import { isWasm } from "./utils";
 import saveWorkerUrl from "./worker/save-worker.ts?worker&url";
@@ -148,7 +148,7 @@ export class PyodideBridge implements RunRequests, EditRequests {
 
     // Listeners
     this.rpc.addMessageListener("ready", () => {
-      this.startSession();
+      void this.startSession().catch(Logger.error);
     });
     this.rpc.addMessageListener("initialized", () => {
       // Wait until the worker is ready to create the save worker
@@ -184,6 +184,7 @@ export class PyodideBridge implements RunRequests, EditRequests {
   }
 
   private async startSession() {
+    store.set(wasmNotebookInitializedAtom, false);
     // Pass the code to the worker
     // If a filename is provided, it will be used to save the file
     // If no filename is provided, the file will not be saved
@@ -216,6 +217,7 @@ export class PyodideBridge implements RunRequests, EditRequests {
         },
       },
     });
+    store.set(wasmNotebookInitializedAtom, true);
   }
 
   private setInterruptBuffer() {
