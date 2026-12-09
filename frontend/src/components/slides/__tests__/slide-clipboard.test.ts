@@ -7,6 +7,7 @@ import {
   parseSlide,
   serializeSlide,
   slideGroupIds,
+  slideGroupMembers,
   slideGroupRoles,
   snapshotSlide,
 } from "../slide-clipboard";
@@ -90,5 +91,34 @@ describe("slide snapshots", () => {
       position: { x: 10, y: 20, w: 300 },
     });
     expect(empty.every((c) => c.hideCode)).toBe(true);
+  });
+});
+
+describe("slideGroupMembers", () => {
+  it("maps each slide to the cells under it, skipped helpers included", () => {
+    const { membersOf, parentOf } = slideGroupMembers({
+      cellIds: ids,
+      getType,
+    });
+    expect(membersOf.get("s1" as CellId)).toEqual(["f1", "help", "f2"]);
+    expect(membersOf.get("s2" as CellId)).toEqual(["f3"]);
+    expect(parentOf.get("help" as CellId)).toBe("s1");
+    // the leading skipped import has no slide above it
+    expect(parentOf.has("imp" as CellId)).toBe(false);
+  });
+
+  it("a slide followed only by skipped cells is not a group", () => {
+    const only = ["a", "x", "b"] as CellId[];
+    const t: Record<string, SlideType | undefined> = {
+      a: "slide",
+      x: "skip",
+      b: "slide",
+    };
+    const { membersOf, parentOf } = slideGroupMembers({
+      cellIds: only,
+      getType: (id) => t[id],
+    });
+    expect(membersOf.size).toBe(0);
+    expect(parentOf.size).toBe(0);
   });
 });

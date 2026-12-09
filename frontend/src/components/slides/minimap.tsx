@@ -43,6 +43,10 @@ import { Events } from "@/utils/events";
 import { Slide } from "./slide";
 import {
   BookmarkPlusIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
   ClipboardPasteIcon,
   CopyIcon,
   InfoIcon,
@@ -63,7 +67,11 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { type SlideGroupRole, slideGroupRoles } from "./slide-clipboard";
+import {
+  type SlideGroupRole,
+  slideGroupMembers,
+  slideGroupRoles,
+} from "./slide-clipboard";
 import type { SlideRowActions } from "./use-slide-clipboard";
 import { Logger } from "@/utils/Logger";
 import { SLIDE_TYPE_OPTIONS_BY_VALUE } from "./slide-form";
@@ -115,7 +123,18 @@ interface SlideThumbnailRowProps extends React.HTMLAttributes<HTMLDivElement> {
   onDelete?: () => void;
   slideActions?: SlideRowActions;
   groupRole?: SlideGroupRole;
+  groupToggle?: GroupToggle;
+  isHidden?: boolean;
   ref?: React.Ref<HTMLDivElement>;
+}
+
+/** Collapse control shown on a slide that has fragments/sub-slides. */
+interface GroupToggle {
+  collapsed: boolean;
+  count: number;
+  onToggle: () => void;
+  onCollapseAll: () => void;
+  onExpandAll: () => void;
 }
 
 interface SlidesMinimapProps {
@@ -254,7 +273,7 @@ export const SlidesMinimap = ({
   getSlideActions,
 }: SlidesMinimapProps) => {
   const layout = useLayout();
-  const { moveCellToIndex, createCell } = useCellActions();
+  const { moveCellToIndex, moveCellsRelativeTo, createCell } = useCellActions();
   const deleteCell = useDeleteCellCallback();
   const containerRef = useRef<HTMLDivElement>(null);
   const visibleIds = useVisibleCellIds(containerRef);
@@ -275,6 +294,51 @@ export const SlidesMinimap = ({
       }),
     [cells, slideTypes],
   );
+  const { membersOf, parentOf } = useMemo(
+    () =>
+      slideGroupMembers({
+        cellIds: cells.map((c) => c.id),
+        getType: (id) => slideTypes?.get(id),
+      }),
+    [cells, slideTypes],
+  );
+  const [collapsed, setCollapsed] = useState<ReadonlySet<CellId>>(
+    () => new Set(),
+  );
+  const isHidden = (id: CellId) => {
+    const parent = parentOf.get(id);
+    return parent != null && collapsed.has(parent);
+  };
+  const toggleGroup = (id: CellId) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  const collapseAll = () => setCollapsed(new Set(membersOf.keys()));
+  const expandAll = () => setCollapsed(new Set());
+  const groupToggleFor = (id: CellId): GroupToggle | undefined => {
+    const count = membersOf.get(id)?.length ?? 0;
+    if (count === 0) {
+      return undefined;
+    }
+    return {
+      collapsed: collapsed.has(id),
+      count,
+      onToggle: () => toggleGroup(id),
+      onCollapseAll: collapseAll,
+      onExpandAll: expandAll,
+    };
+  };
+  // A fragment hidden in a collapsed group is shown through its slide.
+  const visibleActiveId =
+    activeCellId != null && isHidden(activeCellId)
+      ? (parentOf.get(activeCellId) ?? activeCellId)
+      : activeCellId;
 
   const autoInstantiate = useAtomValue(autoInstantiateAtom);
   const insertCell = (
@@ -297,14 +361,14 @@ export const SlidesMinimap = ({
   };
 
   useEffect(() => {
-    if (!activeCellId || !containerRef.current) {
+    if (!visibleActiveId || !containerRef.current) {
       return;
     }
     const el = containerRef.current.querySelector(
-      `[data-cell-id="${activeCellId}"]`,
+      `[data-cell-id="${visibleActiveId}"]`,
     );
     el?.scrollIntoView({ block: "nearest", behavior: "instant" });
-  }, [activeCellId]);
+  }, [visibleActiveId]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -344,7 +408,30 @@ export const SlidesMinimap = ({
 
   const handleDragEnd = (_event: DragEndEvent) => {
     try {
-      if (activeId && dropTarget) {
+      const members = activeId ? membersOf.get(activeId) : undefined;
+      if (
+        activeId &&
+        dropTarget &&
+        members?.length &&
+        collapsed.has(activeId)
+      ) {
+        // A collapsed slide moves together with its fragments.
+        const moving = [activeId, ...members];
+        if (!moving.includes(dropTarget.overId)) {
+          const overMembers = membersOf.get(dropTarget.overId);
+          const targetCellId =
+            dropTarget.position === "after" &&
+            collapsed.has(dropTarget.overId) &&
+            overMembers?.length
+              ? overMembers[overMembers.length - 1]
+              : dropTarget.overId;
+          moveCellsRelativeTo({
+            cellIds: moving,
+            targetCellId,
+            position: dropTarget.position,
+          });
+        }
+      } else if (activeId && dropTarget) {
         const resolvedTarget = resolveDropTarget({
           layout,
           activeId,
@@ -422,9 +509,11 @@ export const SlidesMinimap = ({
                   : dimensions
               }
               groupRole={groupRoles.get(cell.id)}
+              groupToggle={groupToggleFor(cell.id)}
+              isHidden={isHidden(cell.id)}
               slideActions={getSlideActions?.(cell.id)}
               isActive={activeId === cell.id}
-              isActiveSlide={cell.id === activeCellId}
+              isActiveSlide={cell.id === visibleActiveId}
               isVisible={visibleIds.has(cell.id)}
               isNoOutput={noOutputIds?.has(cell.id)}
               slideType={resolveSlideType({
@@ -496,6 +585,8 @@ interface SortableSlideThumbnailProps {
   onClick?: () => void;
   slideActions?: SlideRowActions;
   groupRole?: SlideGroupRole;
+  groupToggle?: GroupToggle;
+  isHidden?: boolean;
 }
 
 const SortableSlideThumbnail = ({
@@ -513,6 +604,8 @@ const SortableSlideThumbnail = ({
   onClick,
   slideActions,
   groupRole,
+  groupToggle,
+  isHidden,
 }: SortableSlideThumbnailProps) => {
   const { attributes, listeners, setNodeRef } = useSortable({
     id: cell.id,
@@ -535,6 +628,8 @@ const SortableSlideThumbnail = ({
       onClick={onClick}
       slideActions={slideActions}
       groupRole={groupRole}
+      groupToggle={groupToggle}
+      isHidden={isHidden}
       {...attributes}
       {...listeners}
     />
@@ -558,6 +653,8 @@ const SlideThumbnailRow = ({
   onClick,
   slideActions,
   groupRole,
+  groupToggle,
+  isHidden = false,
   ref,
   ...props
 }: SlideThumbnailRowProps) => {
@@ -567,6 +664,7 @@ const SlideThumbnailRow = ({
     paddingBottom: MINIMAP_GAP,
     paddingLeft: isMember ? GROUP_INDENT : undefined,
     ...style,
+    ...(isHidden && { display: "none" }),
   };
 
   // Space is ignored as Reveal.js listens for Space on `document` to advance
@@ -596,6 +694,7 @@ const SlideThumbnailRow = ({
       onKeyDown={handleKeyDown}
       {...props}
     >
+      {groupToggle && <GroupToggleButton toggle={groupToggle} />}
       {isMember && (
         // Bracket tying a fragment/sub-slide to the slide above it.
         <div
@@ -652,6 +751,19 @@ const SlideThumbnailRow = ({
           </>
         )}
         {slideActions && <SlideActionItems actions={slideActions} />}
+        {groupToggle && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onSelect={groupToggle.onCollapseAll}>
+              <ChevronsDownUpIcon className="mr-2 h-3.5 w-3.5" />
+              Collapse all slides
+            </ContextMenuItem>
+            <ContextMenuItem onSelect={groupToggle.onExpandAll}>
+              <ChevronsUpDownIcon className="mr-2 h-3.5 w-3.5" />
+              Expand all slides
+            </ContextMenuItem>
+          </>
+        )}
         <ContextMenuSeparator />
         {onDelete && (
           <ContextMenuItem variant="danger" onSelect={onDelete}>
@@ -667,6 +779,29 @@ const SlideThumbnailRow = ({
 type InsertLanguage = "python" | "markdown";
 
 const GROUP_INDENT = 16;
+
+const GroupToggleButton = ({ toggle }: { toggle: GroupToggle }) => {
+  const Icon = toggle.collapsed ? ChevronRightIcon : ChevronDownIcon;
+  const label = toggle.collapsed
+    ? `Expand ${toggle.count} fragment(s)`
+    : `Collapse ${toggle.count} fragment(s)`;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-expanded={!toggle.collapsed}
+      data-testid="minimap-group-toggle"
+      className="absolute bottom-3 left-1.5 z-20 flex items-center gap-0.5 rounded-full border bg-background px-1 py-px text-[10px] leading-3 text-muted-foreground shadow-xs hover:text-foreground"
+      // Keep the click off the row's drag sensor and slide selection.
+      onPointerDown={Events.stopPropagation()}
+      onClick={Events.stopPropagation(toggle.onToggle)}
+    >
+      <Icon className="h-3 w-3" />
+      {toggle.collapsed && <span>+{toggle.count}</span>}
+    </button>
+  );
+};
 
 const SlideActionItems = ({ actions }: { actions: SlideRowActions }) => (
   <>

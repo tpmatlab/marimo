@@ -64,6 +64,48 @@ export function slideGroupRoles({
   return roles;
 }
 
+/**
+ * For each slide start, the cells after it up to the next slide (fragments,
+ * sub-slides and skipped cells in between), and the reverse mapping.
+ */
+export function slideGroupMembers({
+  cellIds,
+  getType,
+}: {
+  cellIds: readonly CellId[];
+  getType: (id: CellId) => SlideType | undefined;
+}): {
+  membersOf: Map<CellId, CellId[]>;
+  parentOf: Map<CellId, CellId>;
+} {
+  const membersOf = new Map<CellId, CellId[]>();
+  const parentOf = new Map<CellId, CellId>();
+  let current: CellId | null = null;
+  for (const id of cellIds) {
+    if ((getType(id) ?? "slide") === "slide") {
+      current = id;
+      continue;
+    }
+    if (current != null) {
+      parentOf.set(id, current);
+      const members = membersOf.get(current) ?? [];
+      members.push(id);
+      membersOf.set(current, members);
+    }
+  }
+  // Only groups with a real fragment/sub-slide collapse; trailing skipped
+  // helper cells alone don't make a group.
+  for (const [start, members] of membersOf) {
+    if (members.every((m) => getType(m) === "skip")) {
+      membersOf.delete(start);
+      for (const m of members) {
+        parentOf.delete(m);
+      }
+    }
+  }
+  return { membersOf, parentOf };
+}
+
 export interface SlideBlockSnapshot {
   code: string;
   hideCode?: boolean;
