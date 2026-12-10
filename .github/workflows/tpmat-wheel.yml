@@ -60,6 +60,11 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$TAG" dist/*.whl \
-            --title "marimo $VERSION" \
-            --notes "TPMaT slides build of marimo, version \`$VERSION\`. See the [README](https://github.com/${GITHUB_REPOSITORY}/blob/tpmat-slides/.github/README.md#install) for installation and [AUTHORSHIP.md](https://github.com/${GITHUB_REPOSITORY}/blob/tpmat-slides/AUTHORSHIP.md) for code provenance."
+          # A release drafted in the browser already exists; attach the wheel to it.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.whl --clobber
+          else
+            gh release create "$TAG" dist/*.whl \
+              --title "marimo $VERSION" \
+              --notes "TPMaT slides build of marimo, version \`$VERSION\`. See the [README](https://github.com/${GITHUB_REPOSITORY}/blob/tpmat-slides/.github/README.md#install) for installation and [AUTHORSHIP.md](https://github.com/${GITHUB_REPOSITORY}/blob/tpmat-slides/AUTHORSHIP.md) for code provenance."
+          fi
